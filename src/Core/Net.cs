@@ -15,10 +15,12 @@ namespace NowPlay
     /// <summary>한 연결: 읽기 · 쓰기 스레드가 따로 돌아 게임이 멈추지 않음. 보낼 것이 없으면 1초마다 살아 있음을 알림</summary>
     internal sealed class Link : IDisposable
     {
-        public readonly ConcurrentQueue<byte[]> In = new ConcurrentQueue<byte[]>(); readonly BlockingCollection<byte[]> _out = new BlockingCollection<byte[]>(); readonly TcpClient _c; readonly int _max; public volatile bool Dead; public readonly DateTime Born = DateTime.UtcNow;
+        public readonly ConcurrentQueue<byte[]> In = new ConcurrentQueue<byte[]>(); readonly BlockingCollection<byte[]> _out = new BlockingCollection<byte[]>(); readonly TcpClient _c; readonly int _max; public volatile bool Dead; public readonly string Ip; int _hold; public readonly DateTime Born = DateTime.UtcNow;
         public int[] Skill = new int[2], Att; public int Blade; public string Name; public int Hero = -1, Ack = -1, Low = 99, LowT, Starve; public readonly Queue<KeyValuePair<int, Cmd>> Cmds = new Queue<KeyValuePair<int, Cmd>>(); public Cmd Held; public bool Going;
-        public Link(TcpClient c, int max) { _c = c; _max = max; c.NoDelay = true; c.ReceiveTimeout = 8000; c.SendTimeout = 5000; Go(Reader, "net-read"); Go(Writer, "net-write"); } static void Go(ThreadStart f, string n) => new Thread(f) { IsBackground = true, Name = n }.Start();
-        void Reader() { try { var r = new BinaryReader(_c.GetStream()); while (!Dead) { int n = r.ReadInt32(); if (n <= 0 || n > _max) break; var b = r.ReadBytes(n); if (b.Length < n) break; if (b[0] != 0) In.Enqueue(b); if (In.Count > 4000) break; } } catch (Exception) { } Dead = true; try { _c.Close(); } catch (Exception) { } }
+        public Link(TcpClient c, int max) { _c = c; _max = max; try { Ip = ((IPEndPoint)c.Client.RemoteEndPoint).Address.ToString(); } catch (Exception) { Ip = "?"; } c.NoDelay = true; c.ReceiveTimeout = 8000; c.SendTimeout = 5000; Go(Reader, "net-read"); Go(Writer, "net-write"); } static void Go(ThreadStart f, string n) => new Thread(f) { IsBackground = true, Name = n }.Start();
+        void Reader() { try { var r = new BinaryReader(_c.GetStream()); while (!Dead) { int n = r.ReadInt32(); if (n <= 0 || n > _max) break; var b = r.ReadBytes(n); if (b.Length < n) break; if (b[0] != 0) { Interlocked.Add(ref _hold, n); In.Enqueue(b); } if (In.Count > 4000 || _hold > 16 * _max) break; } } catch (Exception) { } Dead = true; try { _c.Close(); } catch (Exception) { } }
+        /// <summary>다음 글 하나 (쌓인 양이 너무 많으면 읽기를 끊음)</summary>
+        public bool Take(out byte[] b) { if (!In.TryDequeue(out b)) return false; Interlocked.Add(ref _hold, -b.Length); return true; }
         void Writer() { try { var s = _c.GetStream(); while (!Dead) { byte[] b; if (!_out.TryTake(out b, 1000)) b = new byte[1]; if (b == null || b.Length == 0) break; var f = new byte[b.Length + 4]; BitConverter.GetBytes(b.Length).CopyTo(f, 0); b.CopyTo(f, 4); s.Write(f, 0, f.Length); } } catch (Exception) { } Dead = true; try { _c.Close(); } catch (Exception) { } }
         public void Send(byte[] b) { if (Dead) return; if (_out.Count > 400) { Dead = true; return; } _out.Add(b); }
         /// <summary>남은 것을 보내고 닫음</summary>
@@ -33,7 +35,9 @@ namespace NowPlay
         TcpListener _ls; UdpClient _udp; readonly List<Link> _links = new List<Link>(); readonly ConcurrentQueue<Link> _new = new ConcurrentQueue<Link>(); Link _up; volatile bool _stop; readonly string _me; int _seq, _tick; readonly List<KeyValuePair<int, Cmd>> _wait = new List<KeyValuePair<int, Cmd>>(); readonly List<Ev> _cues = new List<Ev>(); Cmd[] _cs = new Cmd[1]; readonly List<KeyValuePair<int, Cmd>> _send = new List<KeyValuePair<int, Cmd>>();
 
         static byte[] Msg(M m, Action<BinaryWriter> f = null) { using (var ms = new MemoryStream()) { var w = new BinaryWriter(ms); w.Write((byte)m); f?.Invoke(w); w.Flush(); return ms.ToArray(); } }
-        public static string Clean(string n) { n = new string((n ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim(); return n.Length == 0 ? "?" : n.Length > 16 ? n.Substring(0, 16) : n; }
+        /// <summary>글 하나를 읽음. 길이를 먼저 확인해, 꾸민 길이로 메모리를 잡게 만들 수 없음</summary>
+        internal static string Str(BinaryReader r, int max) { int n = 0, sh = 0; byte b; do { if (sh > 21) throw new InvalidDataException(); b = r.ReadByte(); n |= (b & 127) << sh; sh += 7; } while ((b & 128) != 0); if (n > max) throw new InvalidDataException(); var d = r.ReadBytes(n); if (d.Length < n) throw new EndOfStreamException(); return Encoding.UTF8.GetString(d); }
+        public static string Clean(string n) { n = new string((n ?? "").Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()).Trim(); return n.Length == 0 ? "?" : n.Length > 16 ? n.Substring(0, 16) : n; }
         Room(bool host, string me) { Host = host; _me = Clean(me); }
         /// <summary>(시험용) 연결 없이 화면만</summary>
         public static Room Fake(params string[] names) => new Room(true, names[0]) { Names = names, State = RoomSt.Lobby };
@@ -43,10 +47,12 @@ namespace NowPlay
         public static Room Open(string me, int diff, int port = Port, bool local = false)
         {
             var r = new Room(true, me) { Diff = diff, State = RoomSt.Lobby }; r.Names = new[] { r._me }; var ip = local ? IPAddress.Loopback : IPAddress.Any; r._ls = new TcpListener(ip, port); r._ls.Start(8); r.RealPort = ((IPEndPoint)r._ls.LocalEndpoint).Port;
-            new Thread(() => { try { while (!r._stop) { var c = r._ls.AcceptTcpClient(); r._new.Enqueue(new Link(c, 1 << 16)); } } catch (Exception) { } }) { IsBackground = true, Name = "net-accept" }.Start();
+            new Thread(() => { try { while (!r._stop) { var c = r._ls.AcceptTcpClient(); if (!r.Room4(c)) { try { c.Close(); } catch (Exception) { } continue; } var nl = new Link(c, 1 << 16); lock (r._open) r._open.Add(nl); r._new.Enqueue(nl); } } catch (Exception) { } }) { IsBackground = true, Name = "net-accept" }.Start();
             try { r._udp = new UdpClient(new IPEndPoint(ip, r.RealPort)); new Thread(r.Answer) { IsBackground = true, Name = "net-answer" }.Start(); } catch (SocketException) { }      // 찾기 응답이 안 돼도 주소로는 들어올 수 있음
             return r;
         }
+        readonly List<Link> _open = new List<Link>(); /// <summary>한꺼번에 너무 많은 접속은 받지 않음 (접속마다 스레드 둘을 쓰므로): 모두 합쳐 12, 한 주소에서 6</summary>
+        bool Room4(TcpClient c) { string ip; try { ip = ((IPEndPoint)c.Client.RemoteEndPoint).Address.ToString(); } catch (Exception) { return false; } lock (_open) { _open.RemoveAll(l => l.Dead); return _open.Count < 12 && _open.Count(l => l.Ip == ip) < 6; } }
         void Answer() { while (!_stop) try { var ep = new IPEndPoint(IPAddress.Any, 0); var b = _udp.Receive(ref ep); if (Encoding.ASCII.GetString(b) != "SHOOTNOW?" + Ver) continue; var a = Msg(M.Lobby, w => { w.Write("SHOOTNOW!"); w.Write(_me); w.Write((byte)Names.Length); w.Write((byte)Diff); w.Write(State == RoomSt.Play); w.Write(RealPort); w.Write(Mode); }); _udp.Send(a, a.Length, ep); } catch (ObjectDisposedException) { return; } catch (SocketException) { if (_stop) return; } catch (NullReferenceException) { return; } }
         void Tell() { Names = new[] { _me }.Concat(_links.Where(l => l.Name != null).Select(l => l.Name)).ToArray(); int k = 1; foreach (var l in _links.Where(x => x.Name != null)) { int you = k++; l.Send(Msg(M.Lobby, w => { w.Write((byte)Diff); w.Write(Mode); w.Write((byte)Rule); w.Write(Bots); w.Write((byte)you); w.Write((byte)Names.Length); foreach (var n in Names) w.Write(n); })); } }
         public void SetDiff(int d) { if (!Host || State != RoomSt.Lobby) return; Diff = d; Tell(); }
@@ -72,7 +78,7 @@ namespace NowPlay
             Link nl; while (_new.TryDequeue(out nl)) { if (_links.Count >= 8) { nl.Send(Msg(M.No, w => w.Write("full"))); nl.Dispose(); } else _links.Add(nl); } bool ch = false;
             foreach (var l in _links.ToArray())
             {
-                byte[] b; while (l.In.TryDequeue(out b)) try { FromGuest(l, b, ref ch); } catch (Exception e) when (e is EndOfStreamException || e is InvalidDataException || e is ArgumentException || e is IOException || e is FormatException) { l.Dead = true; break; }
+                byte[] b; while (l.Take(out b)) try { FromGuest(l, b, ref ch); } catch (Exception e) when (e is EndOfStreamException || e is InvalidDataException || e is ArgumentException || e is IOException || e is FormatException) { l.Dead = true; break; }
                 if (l.Name == null && (DateTime.UtcNow - l.Born).TotalSeconds > 6) { l.Dead = true; l.Dispose(); } if (!l.Dead) continue; _links.Remove(l); if (l.Name == null) continue; ch = true; if (State == RoomSt.Play && G != null) G.Leave(l.Hero);
             } if (ch && State == RoomSt.Lobby) Tell();
         }
@@ -81,11 +87,11 @@ namespace NowPlay
             var r = new BinaryReader(new MemoryStream(b)); var m = (M)r.ReadByte(); if (l.Name == null)
             {
                 if (m != M.Hello) throw new InvalidDataException(); string no = r.ReadInt32() != Ver ? "version" : State != RoomSt.Lobby ? "playing" : Names.Length >= Max ? "full" : null; if (no != null) { l.Send(Msg(M.No, w => w.Write(no))); l.Dispose(); return; }
-                l.Name = Clean(r.ReadString()); Unpack(r, l); Tell(); ch = true; return;
+                l.Name = Clean(Str(r, 200)); Unpack(r, l); Tell(); ch = true; return;
             }
             if (m == M.Load) { Unpack(r, l); return; } if (m == M.Ask) { int rd = r.ReadInt32(), i = r.ReadInt32(); if (State == RoomSt.Play && rd == Round && i >= 0) G.Ask(l.Hero, i); return; } if (m != M.Cmds) return; int round = r.ReadInt32(); bool ok = State == RoomSt.Play && l.Hero > 0 && round == Round; int n = r.ReadByte();
             for (int i = 0; i < n; i++) { int q = r.ReadInt32(); var c = new Cmd { Mx = r.ReadDouble(), My = r.ReadDouble(), Yaw = r.ReadDouble(), Pitch = r.ReadDouble(), Held = (B)r.ReadInt32(), Down = (B)r.ReadInt32(), Wheel = r.ReadSByte() }; if (!(Math.Abs(c.Mx) < 100 && Math.Abs(c.My) < 100 && Math.Abs(c.Yaw) < 100 && Math.Abs(c.Pitch) < 1.6)) throw new InvalidDataException(); if (ok && l.Cmds.Count < 600) l.Cmds.Enqueue(new KeyValuePair<int, Cmd>(q, c)); }
-            n = r.ReadUInt16(); for (int i = 0; i < n; i++) { var c = new Claim { Id = r.ReadInt32(), Dmg = r.ReadSingle(), Head = r.ReadBoolean(), Knife = r.ReadBoolean(), First = r.ReadBoolean(), D = new V3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()) }; if (ok) G.Accept(l.Hero, c); }
+            n = r.ReadUInt16(); for (int i = 0; i < n; i++) { var c = new Claim { Id = r.ReadInt32(), Dmg = r.ReadSingle(), Head = r.ReadBoolean(), Knife = r.ReadBoolean(), First = r.ReadBoolean(), D = new V3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()) }; if (!(c.D.Len < 4)) throw new InvalidDataException(); if (ok) G.Accept(l.Hero, c); }
         }
         /// <summary>참가자의 다음 입력. 늦으면 누르고 있던 대로 이어 가고, 밀리면 하나씩 합쳐 따라잡음</summary>
         Cmd Next(Link l)
@@ -108,13 +114,13 @@ namespace NowPlay
         {
             var l = _up; if (l == null || State == RoomSt.Closed) return; byte[] b; bool got = false; V3 was = default(V3); int ack = -1; try
             {
-                while (l.In.TryDequeue(out b))
+                while (l.Take(out b))
                 {
                     var r = new BinaryReader(new MemoryStream(b)); switch ((M)r.ReadByte())
                     {
-                        case M.No: Error = r.ReadString(); State = RoomSt.Closed; l.Dispose(); return;
-                        case M.Lobby: Diff = r.ReadByte(); Mode = r.ReadString(); Rule = r.ReadByte(); Bots = r.ReadBoolean(); You = r.ReadByte(); Names = Read(r); if (State == RoomSt.Connecting) State = RoomSt.Lobby; break;
-                        case M.Start: { ulong seed = r.ReadUInt64(); Diff = r.ReadByte(); Mode = r.ReadString(); Rule = r.ReadByte(); int bots = r.ReadByte(); You = r.ReadByte(); Names = Read(r); if (You < 1 || You >= Names.Length || Diff > 2 || bots > Full || NowPlay.Mode.Get(Mode) == null) throw new InvalidDataException(); G = Make(Mode, Diff, seed, Names.Length, bots, Rule); G.Remote = true; for (int i = 0; i < G.Heroes.Count; i++) { if (i < Names.Length) G.Heroes[i].Name = Names[i]; G.Heroes[i].Brain = null; G.Heroes[i].Vis = G.At(i); } G.Local = You; G.Use(You); _wait.Clear(); _send.Clear(); _seq = _hostRound = 0; Off = default(V3); got = false; State = RoomSt.Play; Round++; break; }
+                        case M.No: Error = Str(r, 40); State = RoomSt.Closed; l.Dispose(); return;
+                        case M.Lobby: Diff = Math.Min(2, (int)r.ReadByte()); Mode = Str(r, 40); if (NowPlay.Mode.Get(Mode) == null) throw new InvalidDataException(); Rule = Math.Min(NowPlay.Mode.Rules.Length - 1, (int)r.ReadByte()); Bots = r.ReadBoolean(); You = r.ReadByte(); Names = Read(r); if (State == RoomSt.Connecting) State = RoomSt.Lobby; break;
+                        case M.Start: { ulong seed = r.ReadUInt64(); Diff = r.ReadByte(); Mode = Str(r, 40); Rule = r.ReadByte(); int bots = r.ReadByte(); You = r.ReadByte(); Names = Read(r); if (You < 1 || You >= Names.Length || Diff > 2 || bots > Full || NowPlay.Mode.Get(Mode) == null) throw new InvalidDataException(); G = Make(Mode, Diff, seed, Names.Length, bots, Rule); G.Remote = true; for (int i = 0; i < G.Heroes.Count; i++) { if (i < Names.Length) G.Heroes[i].Name = Names[i]; G.Heroes[i].Brain = null; G.Heroes[i].Vis = G.At(i); } G.Local = You; G.Use(You); _wait.Clear(); _send.Clear(); _seq = _hostRound = 0; Off = default(V3); got = false; State = RoomSt.Play; Round++; break; }
                         case M.Snap: { int round = r.ReadInt32(); _hostRound = round; if (G == null) break; if (!got) { was = G.P; got = true; } ack = r.ReadInt32(); var s = new Ser { R = r }; G.SyncHeroes(s, You); G.Sync(s); G.SyncCues(s, null_); break; }
                         case M.Back: G = null; State = RoomSt.Lobby; break;
                     }
@@ -124,7 +130,7 @@ namespace NowPlay
             if (got && G != null) { _wait.RemoveAll(q => q.Key <= ack); G.Replay(_wait.Select(q => q.Value)); Off = Off + was - G.P; if (Off.Len > 1.5) Off = default(V3); }
             if (l.Dead && l.In.IsEmpty) { Error = "lost"; State = RoomSt.Closed; }
         }
-        static readonly List<Ev> null_ = new List<Ev>(); int _hostRound; static string[] Read(BinaryReader r) { int n = r.ReadByte(); if (n < 1 || n > Max) throw new InvalidDataException(); return Enumerable.Range(0, n).Select(_ => Clean(r.ReadString())).ToArray(); }
+        static readonly List<Ev> null_ = new List<Ev>(); int _hostRound; static string[] Read(BinaryReader r) { int n = r.ReadByte(); if (n < 1 || n > Max) throw new InvalidDataException(); return Enumerable.Range(0, n).Select(_ => Clean(Str(r, 200))).ToArray(); }
 
         // ── 둘 다 ──
         /// <summary>받은 것을 처리 (매 프레임)</summary>
@@ -156,7 +162,7 @@ namespace NowPlay
         public Finder(bool local = false, int port = Room.Port) { _local = local; _port = port; _u = new UdpClient(new IPEndPoint(local ? IPAddress.Loopback : IPAddress.Any, 0)) { EnableBroadcast = true }; new Thread(Ask) { IsBackground = true, Name = "net-ask" }.Start(); new Thread(Hear) { IsBackground = true, Name = "net-hear" }.Start(); }
         IEnumerable<IPAddress> Where() { if (_local) return new[] { IPAddress.Loopback }; var l = new List<IPAddress> { IPAddress.Broadcast }; try { foreach (var n in NetworkInterface.GetAllNetworkInterfaces()) if (n.OperationalStatus == OperationalStatus.Up) foreach (var a in n.GetIPProperties().UnicastAddresses) if (a.Address.AddressFamily == AddressFamily.InterNetwork && a.IPv4Mask != null) { byte[] x = a.Address.GetAddressBytes(), m = a.IPv4Mask.GetAddressBytes(); for (int i = 0; i < 4; i++) x[i] |= (byte)~m[i]; l.Add(new IPAddress(x)); } } catch (NetworkInformationException) { } return l.Distinct(); }
         void Ask() { var b = Encoding.ASCII.GetBytes("SHOOTNOW?" + Room.Ver); while (!_stop) { foreach (var a in Where()) try { _u.Send(b, b.Length, new IPEndPoint(a, _port)); } catch (SocketException) { } catch (ObjectDisposedException) { return; } Thread.Sleep(1000); } }
-        void Hear() { while (!_stop) try { var ep = new IPEndPoint(IPAddress.Any, 0); var r = new BinaryReader(new MemoryStream(_u.Receive(ref ep))); r.ReadByte(); if (r.ReadString() != "SHOOTNOW!") continue; var f = new Found { Name = Room.Clean(r.ReadString()), Count = r.ReadByte(), Diff = Math.Min(2, (int)r.ReadByte()), Playing = r.ReadBoolean(), Seen = DateTime.UtcNow }; f.Address = ep.Address + ":" + r.ReadInt32(); f.Mode = r.ReadString(); lock (_f) if (_f.Count < 50 || _f.ContainsKey(f.Address)) _f[f.Address] = f; } catch (ObjectDisposedException) { return; } catch (SocketException) { if (_stop) return; } catch (IOException) { } catch (FormatException) { } catch (ArgumentException) { } }
+        void Hear() { while (!_stop) try { var ep = new IPEndPoint(IPAddress.Any, 0); var r = new BinaryReader(new MemoryStream(_u.Receive(ref ep))); r.ReadByte(); if (Room.Str(r, 40) != "SHOOTNOW!") continue; var f = new Found { Name = Room.Clean(Room.Str(r, 200)), Count = r.ReadByte(), Diff = Math.Min(2, (int)r.ReadByte()), Playing = r.ReadBoolean(), Seen = DateTime.UtcNow }; f.Address = ep.Address + ":" + r.ReadInt32(); f.Mode = Room.Str(r, 40); if (Mode.Get(f.Mode) == null) continue; string from = ep.Address + ":"; lock (_f) if (_f.Count < 50 && _f.Keys.Count(k => k.StartsWith(from, StringComparison.Ordinal)) < 4 || _f.ContainsKey(f.Address)) _f[f.Address] = f; } catch (ObjectDisposedException) { return; } catch (SocketException) { if (_stop) return; } catch (Exception e) when (e is IOException || e is InvalidDataException || e is FormatException || e is ArgumentException) { } }
         public Found[] List { get { lock (_f) return _f.Values.Where(f => (DateTime.UtcNow - f.Seen).TotalSeconds < 4).OrderBy(f => f.Address).ToArray(); } }
         public void Dispose() { _stop = true; try { _u.Close(); } catch (SocketException) { } }
     }

@@ -32,7 +32,13 @@ The wardens that protected the city have driven everyone out. Join the retake te
 - **싱글 무한 · Single: Endless**: 웨이브마다 증강 셋이 나오고 하나를 선택, 난이도별 상위 10위
 - **디펜스 · Defense**: 50웨이브 버티기. 처치 자금으로 무기 · 스킬 · 증강을 사고, 5웨이브마다 보스 / Survive 50 waves with a shop and a boss every fifth wave
 - **데스매치 · 팀 매치 / Deathmatch · Team Match**: 봇과 함께 8명 난투, 팀 데스매치, 섬멸전. 규칙 8가지(일반 · 스킬 · 증강 · 슈퍼믹스 · 권총잡이 · 저격수 대결 · 칼전 · 원 샷, 원 킬)
-- **훈련장 · Training Range**: 모든 무기와 스킬을 자유롭게 시험, 초당 피해와 명중률 표시
+- **미라주 결투 · Mirage Duel**: 내 버릇(자주 피하는 쪽 · 거리 · 대시 빈도)을 베낀 상대와 1:1. 늘 피하던 쪽은 더 빨리 따라옵니다 / One on one with an opponent that uses your habits and follows your usual side sooner
+- **오늘의 작전 · Daily Operation**: 날마다 모두에게 같은 8웨이브와 오늘의 규칙 / Eight waves and one rule, the same for everyone that day
+- **다시 보기 · Replays**: 아무 때나 넘겨받아 그 자리에서 이어 연습 / Watch any single-player game and take over from any moment
+- **훈련장 · Training Range**: 모든 무기와 스킬을 자유롭게 시험, 초당 피해와 명중률 표시, 45초 조준 훈련 세 가지 / Try everything, plus three 45-second aim drills
+
+![미라주 결투 · Mirage Duel](docs/img/duel-dark.png)
+
 - **무기고 · Armory**: 총 40종(권총 · 기관단총 · 산탄총 · 돌격소총 · 경기관총 · 저격 · 특수), 맨주먹부터 전기톱까지 근접 무기 20종, 부착물 6칸(개머리판 · 총구 · 조준경 · 손잡이 · 탄창 · 퍼크)과 퍼크 19종 / 40 guns, 20 melee weapons, six attachment slots and 19 perks
 - **스킬 92종 · 증강 180종 / 92 skills · 180 augments**
 - **멀티 플레이 · Multiplayer**: 2~4명이 협동 웨이브 · 디펜스 · 데스매치 · 팀 매치. 한 명이 방을 만들면 같은 네트워크에서는 자동으로 보이고, 주소로도 참가할 수 있음 (서버 · 계정 없음, TCP 47823) / Co-op waves for 2–4 players; rooms are listed on the same network or joined by address (no server or account)

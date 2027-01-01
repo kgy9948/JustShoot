@@ -25,9 +25,10 @@ namespace NowPlay
         public BinaryWriter W; public BinaryReader R; public bool Read => R != null;
         public void D(ref double v) { if (R != null) { v = R.ReadDouble(); if (double.IsNaN(v) || double.IsInfinity(v)) throw new InvalidDataException(); } else W.Write(v); }
         public void F(ref double v) { if (R != null) { v = R.ReadSingle(); if (double.IsNaN(v) || double.IsInfinity(v)) throw new InvalidDataException(); } else W.Write((float)v); }
-        public void I(ref int v) { if (R != null) v = R.ReadInt32(); else W.Write(v); } public void B(ref bool v) { if (R != null) v = R.ReadBoolean(); else W.Write(v); } public void S(ref string v) { if (R != null) v = R.ReadString(); else W.Write(v ?? ""); }
+        public void I(ref int v) { if (R != null) v = R.ReadInt32(); else W.Write(v); } public void B(ref bool v) { if (R != null) v = R.ReadBoolean(); else W.Write(v); } public void S(ref string v) { if (R != null) v = Room.Str(R, 1200); else W.Write(v ?? ""); }
         public void Y(ref int v) { if (R != null) v = R.ReadSByte(); else W.Write((sbyte)v); } public void U(ref uint v) { if (R != null) v = R.ReadUInt32(); else W.Write(v); }
-        public void D(ref V3 v) { D(ref v.X); D(ref v.Y); D(ref v.Z); } public void F(ref V3 v) { F(ref v.X); F(ref v.Y); F(ref v.Z); }
+        public void D(ref V3 v) { D(ref v.X); D(ref v.Y); D(ref v.Z); Far(v); } public void F(ref V3 v) { F(ref v.X); F(ref v.Y); F(ref v.Z); Far(v); } /// <summary>전장을 한참 벗어난 자리나 말이 안 되는 빠르기는 받지 않음</summary>
+        void Far(V3 v) { if (R != null && !(Math.Abs(v.X) < 1e4 && Math.Abs(v.Y) < 1e4 && Math.Abs(v.Z) < 1e4)) throw new InvalidDataException(); }
         public int N(int n, int max) { if (R != null) { n = R.ReadUInt16(); if (n > max) throw new InvalidDataException(); } else W.Write((ushort)n); return n; }
     }
 
@@ -69,7 +70,12 @@ namespace NowPlay
         /// <summary>(방장) 참가자가 맞힌 것을 반영</summary>
         public void Accept(int who, Claim c)
         {
-            if (Lost || who < 0 || who >= Heroes.Count || DeadAt(who) || !(c.Dmg >= 0)) return; Use(who); if (c.First) { Hit++; Me.Hits++; } var u = c.Id < 0 ? Versus && -1 - c.Id < Rivals.Count ? Rivals[-1 - c.Id] : null : Foes.Find(x => x.Id == c.Id); if (u != null && (u.HeroIx >= 0 ? !DeadAt(u.HeroIx) : u.Hp > 0)) { double dm = Math.Min(c.Dmg, 1500); Struck(u, dm, c.Head, c.D, c.Knife); } Use(Local);
+            if (Lost || who < 0 || who >= Heroes.Count || DeadAt(who) || !(c.Dmg >= 0)) return; Use(who); if (c.First) { Hit++; Me.Hits++; } var u = c.Id < 0 ? Versus && -1 - c.Id < Rivals.Count ? Rivals[-1 - c.Id] : null : Foes.Find(x => x.Id == c.Id); if (u != null && (u.HeroIx >= 0 ? !DeadAt(u.HeroIx) : u.Hp > 0)) { double dm = Math.Min(c.Dmg, 1500); if (!Likely(u, c.Knife)) { Use(Local); return; } Struck(u, dm, c.Head, c.D, c.Knife); } Use(Local);
+        }
+        /// <summary>참가자가 정말 맞힐 수 있는 자리였는가. 늦음과 벽 모서리를 넉넉히 봐주고, 벽 너머나 총이 닿지 않는 거리만 거름</summary>
+        bool Likely(Unit u, bool knife)
+        {
+            V3 e = Eye, q = u.Mid - e; double l = q.Len, max = knife ? 9 : 130; if (l > max) return false; if (l < 4 || W.Moving) return true; V3 s = new V3(q.Y, -q.X, 0).Norm * 1.1, up = new V3(0, 0, 0.75 * u.Size); for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { V3 from = e + s * a, to = u.Mid + s * b; if (W.Sees(from, to) || W.Sees(from, to + up)) return true; } return false;
         }
         public void PickFor(int who, int i) { if (who < 0 || who >= Heroes.Count) return; Use(who); Pick(i); Use(Local); }
 
@@ -112,25 +118,33 @@ namespace NowPlay
         /// <summary>모두에게 같은 상태</summary>
         public void Sync(Ser s)
         {
-            s.D(ref Time); s.D(ref PhaseT); s.S(ref Phase); s.I(ref WaveN); s.I(ref Score); s.I(ref Combo); s.I(ref BestCombo); s.F(ref ComboT); s.B(ref Lost); s.B(ref Won); s.F(ref TimeLeft); s.Y(ref Winner); s.Y(ref RoundN); for (int i = 0; i < 3; i++) s.Y(ref RoundW[i]); int q = _queue.Count; s.I(ref q); if (s.Read) NetQ = q;
+            s.D(ref Time); s.D(ref PhaseT); s.S(ref Phase); s.I(ref WaveN); s.I(ref Score); s.I(ref Combo); s.I(ref BestCombo); s.F(ref ComboT); s.B(ref Lost); s.B(ref Won); s.F(ref TimeLeft); s.Y(ref Winner); s.Y(ref RoundN); if (s.Read && (Winner < -1 || Winner >= Math.Max(3, Heroes.Count))) throw new InvalidDataException(); for (int i = 0; i < 3; i++) s.Y(ref RoundW[i]); int q = _queue.Count; s.I(ref q); if (s.Read) NetQ = q;
             int mn = MapN; string m = Map; V3 at = MapAt; double ck = W.Clock; s.I(ref mn); s.S(ref m); s.F(ref at); s.F(ref ck); if (s.Read) { string z; if (mn != MapN) { if (!Def.Maps.TryGetValue(m, out z)) throw new InvalidDataException(); MapN = mn; Map = m; W.Morph(World.Parse(z), false, at.X, at.Y); Over.Clear(); } if (W.Moving && Math.Abs(W.Clock - ck) > 0.1) W.Clock = ck; }
             int n = s.N(Over.Count, 300); if (s.Read) { var now = new Dictionary<int, double[]>(); for (int i = 0; i < n; i++) { int k = s.R.ReadInt32(); double a = s.R.ReadSingle(), b = s.R.ReadSingle(); if (k < 0 || !World.In(k / 100, k % 100)) throw new InvalidDataException(); now[k] = new[] { a, b }; if (!Over.ContainsKey(k)) W.Raise(k / 100, k % 100, b); } foreach (var o in Over) if (!now.ContainsKey(o.Key)) W.Raise(o.Key / 100, o.Key % 100, o.Value[0]); Over.Clear(); foreach (var o in now) Over[o.Key] = o.Value; } else foreach (var o in Over) { s.W.Write(o.Key); s.W.Write((float)o.Value[0]); s.W.Write((float)o.Value[1]); }
             n = s.N(Foes.Count, 200); var old = s.Read ? Foes.ToDictionary(u => u.Id) : null; if (s.Read) Foes.Clear(); for (int i = 0; i < n; i++)
             {
-                var u = s.Read ? new Unit() : Foes[i]; s.I(ref u.Id); int k = (int)u.Kind, st = (int)u.S; s.Y(ref k); s.Y(ref st); if (s.Read) { if (k < 0 || k > 6 || st < 0 || st > 4) throw new InvalidDataException(); u.Kind = (Foe)k; u.S = (St)st; u.Def = Def.Foes[k]; } s.F(ref u.P); s.F(ref u.V); s.F(ref u.Aim); s.F(ref u.Yaw); s.F(ref u.Hp); s.F(ref u.Max); s.F(ref u.T); s.F(ref u.Hurt); s.F(ref u.Walk); s.F(ref u.Open); s.F(ref u.Kick); s.Y(ref u.Gun); s.Y(ref u.Phase); s.B(ref u.Safe); s.B(ref u.Boss); s.F(ref u.Size); s.F(ref u.SlowT); s.F(ref u.MarkT);
+                var u = s.Read ? new Unit() : Foes[i]; s.I(ref u.Id); int k = (int)u.Kind, st = (int)u.S; s.Y(ref k); s.Y(ref st); if (s.Read) { if (k < 0 || k > 6 || st < 0 || st > 4) throw new InvalidDataException(); u.Kind = (Foe)k; u.S = (St)st; u.Def = Def.Foes[k]; } s.F(ref u.P); s.F(ref u.V); s.F(ref u.Aim); s.F(ref u.Yaw); s.F(ref u.Hp); s.F(ref u.Max); s.F(ref u.T); s.F(ref u.Hurt); s.F(ref u.Walk); s.F(ref u.Open); s.F(ref u.Kick); s.Y(ref u.Gun); s.Y(ref u.Phase); s.B(ref u.Safe); s.B(ref u.Boss); s.F(ref u.Size); if (s.Read && (u.Gun < 0 || u.Gun >= Arms.N || u.Size > 20)) throw new InvalidDataException(); s.F(ref u.SlowT); s.F(ref u.MarkT);
                 if (s.Read) { u.Net = u.P; u.NetYaw = u.Yaw; Unit v; if (old.TryGetValue(u.Id, out v)) { if ((v.P - u.P).Len < 3) u.P = v.P; u.Yaw = v.Yaw; u.Walk = v.Walk; u.Hurt = Math.Max(u.Hurt, v.Hurt); } Foes.Add(u); }
             }
             n = s.N(Shots.Count, 2000); if (s.Read) Shots.Clear(); for (int i = 0; i < n; i++) { var u = s.Read ? new Shot() : Shots[i]; s.F(ref u.P); s.F(ref u.V); s.F(ref u.Size); s.U(ref u.Color); s.Y(ref u.Who); if (s.Read) { u.Old = u.P; Shots.Add(u); } }
             n = s.N(Bombs.Count, 200); if (s.Read) Bombs.Clear(); for (int i = 0; i < n; i++) { var u = s.Read ? new Bomb() : Bombs[i]; s.F(ref u.P); s.F(ref u.V); s.F(ref u.T); s.F(ref u.Spin); s.B(ref u.Mine); s.Y(ref u.Who); if (s.Read) Bombs.Add(u); }
             n = s.N(Drops.Count, 200); if (s.Read) Drops.Clear(); for (int i = 0; i < n; i++) { var u = s.Read ? new Drop() : Drops[i]; s.F(ref u.P); s.F(ref u.T); s.Y(ref u.Kind); if (s.Read) { if (u.Kind < 0 || u.Kind > 2) throw new InvalidDataException(); Drops.Add(u); } }
             n = s.N(Zones.Count, 200); if (s.Read) Zones.Clear(); for (int i = 0; i < n; i++) { var z = s.Read ? new Zone() : Zones[i]; s.I(ref z.Id); s.Y(ref z.Kind); s.Y(ref z.Who); s.F(ref z.P); s.F(ref z.D); s.F(ref z.R); s.F(ref z.T); s.F(ref z.Delay); if (s.Read) { if (z.Kind < 0 || z.Kind > (int)ZK.Wall || z.Who < 0 || z.Who >= Heroes.Count) throw new InvalidDataException(); Zones.Add(z); } }
-            n = s.N(Pets.Count, 100); if (s.Read) Pets.Clear(); for (int i = 0; i < n; i++) { var z = s.Read ? new Pet() : Pets[i]; s.Y(ref z.Kind); s.Y(ref z.Who); s.F(ref z.P); s.F(ref z.V); s.F(ref z.Yaw); s.F(ref z.T); s.F(ref z.Kick); if (s.Read) { if (z.Who < 0 || z.Who >= Heroes.Count) throw new InvalidDataException(); Pets.Add(z); } }
-            bool say = Now != null; s.B(ref say); if (say) { var w = s.Read ? new Say() : Now; s.S(ref w.Ko); s.S(ref w.En); s.F(ref w.T); s.F(ref w.Max); s.Y(ref w.Who); Now = w; } else if (s.Read) Now = null;
+            n = s.N(Pets.Count, 100); if (s.Read) Pets.Clear(); for (int i = 0; i < n; i++) { var z = s.Read ? new Pet() : Pets[i]; s.Y(ref z.Kind); s.Y(ref z.Who); s.F(ref z.P); s.F(ref z.V); s.F(ref z.Yaw); s.F(ref z.T); s.F(ref z.Kick); if (s.Read) { if (z.Who < 0 || z.Who >= Heroes.Count || z.Kind < 0 || z.Kind > 20) throw new InvalidDataException(); Pets.Add(z); } }
+            bool say = Now != null; s.B(ref say); if (say) { var w = s.Read ? new Say() : Now; s.S(ref w.Ko); s.S(ref w.En); s.F(ref w.T); s.F(ref w.Max); s.Y(ref w.Who); if (w.Ko.Length > 300 || w.En.Length > 300) throw new InvalidDataException(); Now = w; } else if (s.Read) Now = null;
+        }
+        /// <summary>받은 알림의 번호가 표 안에 있는가 (그리는 쪽에서 그대로 번호로 쓰므로)</summary>
+        bool Known(Ev e)
+        {
+            if (e.Name.Length > 20 || e.Who < 0 || e.Who >= Heroes.Count) return false; switch (e.Name)
+            {
+                case "hit": case "bit": case "hithead": case "kill": case "foeshot": case "spawn": return e.I >= 0 && e.I < Def.Foes.Length; case "shot": case "trace": case "flame": case "newgun": case "reload": return e.I >= 0 && e.I < Arms.N; case "melee": return e.I >= 0 && e.I < Arms.Blades.Length; case "skill": return Skills.Get(e.I) != null; case "pick": return e.I >= 0 && e.I <= 2; case "dead": return !Versus || e.I >= 0 && e.I < Heroes.Count && e.Val >= -1 && e.Val < Heroes.Count;
+            } return true;
         }
         /// <summary>소리 · 효과 알림을 쓰거나 읽음. 참가자는 자기가 이미 낸 것을 거름</summary>
         public void SyncCues(Ser s, List<Ev> list)
         {
-            int n = s.N(list.Count, 5000); for (int i = 0; i < n; i++) { var e = s.Read ? new Ev() : list[i]; s.S(ref e.Name); s.F(ref e.P); s.F(ref e.D); s.F(ref e.Val); s.I(ref e.I); s.Y(ref e.Who); s.B(ref e.Mine); if (s.Read && !(e.Mine && e.Who == Local) && Cues.Count < 2000) Cues.Add(e); }
+            int n = s.N(list.Count, 5000); for (int i = 0; i < n; i++) { var e = s.Read ? new Ev() : list[i]; s.S(ref e.Name); s.F(ref e.P); s.F(ref e.D); s.F(ref e.Val); s.I(ref e.I); s.Y(ref e.Who); s.B(ref e.Mine); if (s.Read && !Known(e)) continue; if (s.Read && !(e.Mine && e.Who == Local) && Cues.Count < 2000) Cues.Add(e); }
         }
     }
 }

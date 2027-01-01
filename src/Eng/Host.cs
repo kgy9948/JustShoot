@@ -19,7 +19,7 @@ namespace NowPlay
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s); [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("avrt.dll", CharSet = CharSet.Unicode)] static extern IntPtr AvSetMmThreadCharacteristicsW(string n, ref int i); [DllImport("user32.dll")] static extern short GetKeyState(int vk);
         [StructLayout(LayoutKind.Sequential)] struct RawDev { public ushort Page, Usage; public uint Flags; public IntPtr Wnd; } [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(RawDev[] d, uint n, uint size); [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr h, uint cmd, byte[] data, ref uint size, uint hdr);
         protected Dx D; protected Gfx X; public Draw2D G; public Audio Snds; public Input In; protected Menu Ui; protected readonly bool Off; readonly int _offW, _offH; public static string DevTheme; public static bool Mute;
-        public bool CalmFlash, CalmShake, VSync, ShowFps, Full; public Skin K; bool _wasFg = true, _capture, _curHidden, _updating; protected new bool Closing; string _fpsText = ""; double _cpuMs, _fpsT, _padRepeat; int _fpsN, _padPrev; Rectangle _normal; FormWindowState _normalSt; protected Point LastMouse; protected readonly List<double> Frames = new List<double>();
+        public bool CalmFlash, CalmShake, VSync, ShowFps, Full; public int FpsCap; long _due; public float MouseX => LastMouse.X; public Skin K; bool _wasFg = true, _capture, _curHidden, _updating; protected new bool Closing; string _fpsText = ""; double _cpuMs, _fpsT, _padRepeat; int _fpsN, _padPrev; Rectangle _normal; FormWindowState _normalSt; protected Point LastMouse; protected readonly List<double> Frames = new List<double>();
         protected abstract string App { get; } protected abstract Act[] Actions { get; } protected abstract Skin Dark { get; } protected abstract Skin Light { get; }
         protected abstract Menu MakeMenu(); protected abstract Dictionary<string, float[][]> Effects(); protected abstract short[] Music(int i); protected abstract int Songs { get; }
         /// <summary>처음 준비</summary>
@@ -27,7 +27,8 @@ namespace NowPlay
         /// <summary>시간 dt 만큼 진행하고 그리기</summary>
         protected abstract void Frame(double dt); public abstract void Pause(); public abstract void Resume(); protected virtual void Leaving() { }
         /// <summary>게임 중(Page == "play")에 누른 키. 처리했으면 true</summary>
-        protected virtual bool PlayKey(Keys k) => false;
+        protected virtual bool PlayKey(Keys k) => false; /// <summary>메뉴 화면에서 먼저 받을 키. 처리했으면 true</summary>
+        protected virtual bool PageKey(Keys k, bool repeat) => false;
 
         protected Host(bool off, int w, int h)
         {
@@ -44,7 +45,7 @@ namespace NowPlay
         }
         public void Apply()
         {
-            CalmFlash = Kit.GetBool("calm.flash", false); CalmShake = Kit.GetBool("calm.shake", false); VSync = Kit.GetBool("vsync", true); ShowFps = Kit.GetBool("fps", false); string th = DevTheme ?? Kit.Get("theme", "auto"); bool dark = th == "dark" || th != "light" && Kit.SystemDark; K = dark ? Dark : Light;
+            CalmFlash = Kit.GetBool("calm.flash", false); CalmShake = Kit.GetBool("calm.shake", false); VSync = Kit.GetBool("vsync", true); FpsCap = (int)Mth.Clamp(Kit.GetNum("fps.cap", 0), 0, 1000); ShowFps = Kit.GetBool("fps", false); string th = DevTheme ?? Kit.Get("theme", "auto"); bool dark = th == "dark" || th != "light" && Kit.SystemDark; K = dark ? Dark : Light;
             if (X != null) { X.Calm = CalmFlash; X.Bright = (float)(Kit.GetNum("bright", 100) / 100); } if (Snds != null) { Snds.Sfx = (float)Kit.GetNum("vol.sfx", 0.8); Snds.Mus = (float)Kit.GetNum("vol.music", 0.5); } if (IsHandleCreated) { int v = dark ? 1 : 0; DwmSetWindowAttribute(Handle, 20, ref v, 4); } Applied();
         }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int v = K.Dark ? 1 : 0; DwmSetWindowAttribute(Handle, 20, ref v, 4); }
@@ -79,7 +80,7 @@ namespace NowPlay
             Keys k = kd & Keys.KeyCode; if (Ui == null) return true; if (k == Keys.F11 || k == Keys.Enter && (kd & Keys.Alt) != 0) { if (!repeat) SetFull(!Full); return true; }
             if (Ui.Bind >= 0) { if (repeat) return true; if (k == Keys.Escape) Ui.Bind = -1; else if (Ui.BindSlot < 2) { int vk = (int)k; if (k == Keys.Delete) vk = 0; else if (k == Keys.ShiftKey) vk = Down(0xA1) ? 0xA1 : 0xA0; else if (k == Keys.ControlKey) vk = Down(0xA3) ? 0xA3 : 0xA2; else if (k == Keys.Menu) vk = Down(0xA5) ? 0xA5 : 0xA4; In.SetKey(Ui.Bind, Ui.BindSlot, vk); Ui.Bind = -1; Snd("ok"); } return true; }
             if (Ui.Page == "play") { if (repeat) return true; if (k == Keys.Escape) Pause(); else PlayKey(k); return true; }
-            switch (k) { case Keys.Up: Ui.Nav(0, -1); break; case Keys.Down: case Keys.Tab: Ui.Nav(0, 1); break; case Keys.Left: Ui.Nav(-1, 0); break; case Keys.Right: Ui.Nav(1, 0); break; case Keys.Enter: case Keys.Space: if (!repeat) Ui.Ok(); break; case Keys.Escape: case Keys.Back: if (!repeat) Ui.Esc(); break; default: if (!repeat && k >= Keys.D1 && k <= Keys.D9) Ui.Digit(k - Keys.D0); break; } return true;
+            if (PageKey(k, repeat)) return true; switch (k) { case Keys.Up: Ui.Nav(0, -1); break; case Keys.Down: case Keys.Tab: Ui.Nav(0, 1); break; case Keys.Left: Ui.Nav(-1, 0); break; case Keys.Right: Ui.Nav(1, 0); break; case Keys.Enter: case Keys.Space: if (!repeat) Ui.Ok(); break; case Keys.Escape: case Keys.Back: if (!repeat) Ui.Esc(); break; default: if (!repeat && k >= Keys.D1 && k <= Keys.D9) Ui.Digit(k - Keys.D0); break; } return true;
         }
         void PadMenu(double dt)
         {
@@ -105,6 +106,13 @@ namespace NowPlay
             if (Ui.ToastT > 0) Ui.ToastT -= dt; X.Time += dt; Frame(dt);
         }
         protected virtual bool WantCapture => true;
+        /// <summary>다른 창을 쓰는 동안에는 천천히 그려 컴퓨터를 덜 씀 (함께 하는 게임은 그대로)</summary>
+        protected virtual bool Live => false;
+        /// <summary>프레임 수 제한: 다음 차례까지 쉰 다음 입력을 읽으므로, 그린 것이 쌓이지 않고 입력이 가장 늦게 읽힘</summary>
+        void Pace()
+        {
+            int cap = FpsCap; if (!_wasFg && !Live && Input.Fake == null) cap = cap > 0 ? Math.Min(cap, 30) : 30; if (cap <= 0) return; long gap = 1000000 / cap, now = Input.NowUs; if (_due > now + gap || _due < now - gap) _due = now; while (now < _due) { In.Nap(_due - now - 400); now = Input.NowUs; if (_due - now <= 400) while (Input.NowUs < _due) System.Threading.Thread.SpinWait(20); now = Input.NowUs; } _due += gap;
+        }
         public void Run()
         {
             CreateHandle(); InitAll(true); if (Kit.GetBool("full", false) && Input.Fake == null) SetFull(true); Icon = Icon; ResetClock(); Tick(0.001); D.Present(false); Show(); if (Input.Fake == null) Activate();
@@ -113,7 +121,7 @@ namespace NowPlay
             var up = Stopwatch.StartNew(); bool chk = false; GC.Collect(); ResetClock();
             while (!Closing)
             {
-                D.WaitFrame(); Application.DoEvents(); if (Closing || IsDisposed) break; if (WindowState == FormWindowState.Minimized) { if (Ui.Page == "play") Pause(); long z = Input.NowUs; bool busy = Idle(Math.Min(0.1, (z - Last) / 1e6)); Last = z; System.Threading.Thread.Sleep(busy ? 8 : 60); continue; }
+                D.WaitFrame(); Pace(); Application.DoEvents(); if (Closing || IsDisposed) break; if (WindowState == FormWindowState.Minimized) { if (Ui.Page == "play") Pause(); long z = Input.NowUs; bool busy = Idle(Math.Min(0.1, (z - Last) / 1e6)); Last = z; System.Threading.Thread.Sleep(busy ? 8 : 60); continue; }
                 if (ClientSize.Width != D.W || ClientSize.Height != D.H) { D.Resize(ClientSize.Width, ClientSize.Height); if (_capture && Input.Fake == null) Clip(); } if (D.Lost) { Kit.Log("그래픽 장치를 다시 만듭니다"); try { LostGfx(); X.Dispose(); D.Dispose(); } catch { } InitGfx(); }
                 Script?.Invoke(up.Elapsed.TotalSeconds); if (Closing) break; long now = Input.NowUs; double raw = (now - Last) / 1000.0, dt = Math.Min(0.1, raw / 1000); Last = now; Tick(dt); double cpu = (Input.NowUs - now) / 1000.0; bool ok = D.Present(VSync); if (!ok && !D.Lost) System.Threading.Thread.Sleep(Input.Fake != null ? 5 : 10); if (Input.Fake != null) Frames.Add(cpu);
                 _cpuMs += cpu; _fpsN++; _fpsT += raw; if (_fpsT > 500) { _fpsText = (_fpsT / _fpsN).ToString("0.00") + " ms  ·  " + (1000 * _fpsN / _fpsT).ToString("0") + " fps  ·  CPU " + (_cpuMs / _fpsN).ToString("0.00") + " ms" + (D.Warp ? " · WARP" : ""); _fpsT = _cpuMs = 0; _fpsN = 0; }
@@ -132,7 +140,7 @@ namespace NowPlay
         protected abstract IEnumerable<double> Drive(string dir, Action<string, bool> ok, Action<string> pic);
         public void RunDrive(string dir)
         {
-            Directory.CreateDirectory(dir); Input.Fake = new bool[256]; var log = new List<string>(); int n = 0; var it = Drive(dir, (s, b) => log.Add((b ? "ok   " : "FAIL ") + s), s => Save(Path.Combine(dir, (++n).ToString("00") + "-" + s + ".png"))).GetEnumerator(); double next = 0.6; Script = t => { if (t < next) return; bool more; try { more = it.MoveNext(); } catch (Exception e) { log.Add("FAIL 예외 " + e); more = false; } if (!more) { Script = null; Closing = true; } else next = t + it.Current; };
+            Directory.CreateDirectory(dir); Input.Fake = new bool[256]; var log = new List<string>(); int n = 0; var it = Drive(dir, (s, b) => { log.Add((b ? "ok   " : "FAIL ") + s); File.WriteAllLines(Path.Combine(dir, "log.txt"), log); }, s => Save(Path.Combine(dir, (++n).ToString("00") + "-" + s + ".png"))).GetEnumerator(); double next = 0.6; Script = t => { if (t < next) return; bool more; try { more = it.MoveNext(); } catch (Exception e) { log.Add("FAIL 예외 " + e); more = false; } if (!more) { Script = null; Closing = true; } else next = t + it.Current; };
             Run(); var f = Frames.Skip(30).OrderBy(x => x).ToArray(); if (f.Length > 0) log.Add("CPU 프레임 " + f.Length + "번: 평균 " + f.Average().ToString("0.00") + " p99 " + f[(int)(f.Length * .99)].ToString("0.00") + " 최대 " + f[f.Length - 1].ToString("0.00") + " ms"); File.WriteAllLines(Path.Combine(dir, "log.txt"), log);
         }
         /// <summary>창을 띄우지 않고 창 그림을 저장</summary>

@@ -147,7 +147,7 @@ namespace NowPlay
         // ── 증강 ──
         /// <summary>모든 피해에 곱하는 값</summary>
         public double DmgK(bool gun) { double k = 1 + A("dmg") / 100 + F[Fx.Luck]; double hp = Hp / HpMax; if (A("rage") > 0 && hp <= 0.5) k += 0.35; if (A("frenzy") > 0) k += hp <= 0.2 ? 1 : hp <= 0.5 ? 0.5 : 0; if (gun && A("focus") > 0) k += AimK > 0.8 ? 0.4 : -0.1; if (F[Fx.Weak] > 0) k *= 0.6; return Math.Max(0.1, k); }
-        public void Recalc() { Ax.Clear(); foreach (var kv in Augs) { var a = NowPlay.Augs.Get(kv.Key); if (a == null) continue; foreach (var s in a.Spec) Ax[s.Key] = (Ax.TryGetValue(s.Key, out double o) ? o : 0) + s.Value * kv.Value; } double m = Math.Max(20, 100 + HpPlus + A("hp") * 5); if (m > HpMax) Hp += m - HpMax; HpMax = m; Hp = Math.Min(Hp, HpMax); }
+        public void Recalc() { Ax.Clear(); foreach (var o in Ops) Ax[o.Key] = o.Value; foreach (var kv in Augs) { var a = NowPlay.Augs.Get(kv.Key); if (a == null) continue; foreach (var s in a.Spec) Ax[s.Key] = (Ax.TryGetValue(s.Key, out double o) ? o : 0) + s.Value * kv.Value; } double m = Math.Max(20, 100 + HpPlus + A("hp") * 5); if (m > HpMax) Hp += m - HpMax; HpMax = m; Hp = Math.Min(Hp, HpMax); }
         public double HpPlus; public int VestN;
         /// <summary>증강 하나를 받음</summary>
         public void Gain(Aug a, int depth = 0)

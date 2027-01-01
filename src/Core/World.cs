@@ -7,7 +7,7 @@ namespace NowPlay
     internal sealed class World
     {
         public const int N = 30; public const double Cell = 2, Void = -40, Step = 0.56;
-        public readonly double[,] Z = new double[N, N], To = new double[N, N]; readonly double[,] _from = new double[N, N], _at = new double[N, N]; double _t = 99, _end; public double Clock { get => _t; set => _t = value; } public int Version; public bool Moving => _t < _end; public readonly double[,] Warn = new double[N, N];
+        public readonly double[,] Z = new double[N, N], To = new double[N, N]; readonly double[,] _from = new double[N, N], _at = new double[N, N]; double _t = 99, _end; public double Clock { get => _t; set => _t = value; } public int Version; public bool Moving => _t < _end; public readonly double[,] Warn = new double[N, N]; public bool AnyWarn { get { foreach (double v in Warn) if (v > 0) return true; return false; } }
         public World() { for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) Z[i, j] = To[i, j] = Void; }
         public static double Pos(int i) => (i - N / 2 + 0.5) * Cell; public static int Ix(double x) => (int)Math.Floor(x / Cell) + N / 2; public static bool In(int i, int j) => i >= 0 && j >= 0 && i < N && j < N;
         public double At(double x, double y) { int i = Ix(x), j = Ix(y); return In(i, j) ? Z[i, j] : Void; } public double ToAt(double x, double y) { int i = Ix(x), j = Ix(y); return In(i, j) ? To[i, j] : Void; }

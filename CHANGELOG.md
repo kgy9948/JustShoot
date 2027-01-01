@@ -1,5 +1,33 @@
 # 바뀐 점 · Changelog
 
+## 1.5.0 (2027-01-02) — 나를 닮은 상대 · Your own habits, across the arena
+- **미라주 결투**: 내 버릇을 베낀 미라주와 1:1로 겨룹니다. 자주 피하는 쪽, 즐겨 싸우는 거리, 대시와 점프 빈도를 그대로 들고 나오고, **늘 피하던 쪽은 더 빨리 따라옵니다.** 버릇을 깨면 이길 길이 열립니다. 둘 다 같은 무기로 시작하고 라운드마다 무기와 전장이 바뀝니다
+- **다시 보기**: 혼자 하는 판이 저절로 남습니다(방식마다 최고 기록과 최근 열 판). 멈추고, 앞뒤로 옮기고, ¼배에서 4배로, 내 눈으로나 위에서 볼 수 있습니다
+- **그 자리에서 이어 하기**: 다시 보다가 아무 때나 넘겨받아 이어 할 수 있습니다. 쓰러진 뒤에는 10초 전으로 바로 돌아갈 수도 있습니다. 연습이라 기록에는 남지 않습니다
+- **오늘의 작전**: 날마다 모두에게 똑같은 8웨이브. 열 가지 규칙 가운데 하나가 그날의 규칙이 됩니다
+- **조준 훈련** 세 가지(훈련장): 빨리 맞히기 · 따라가기 · 옮겨 맞히기. 반응 속도와 명중률을 재고, 한 바퀴 도는 길이(cm)를 보며 감도를 맞춥니다
+- **조준점 · 조준 방식**: 모양 넷 · 색 여섯 · 크기, 한 번 눌러 조준 유지, 피해 숫자, 더 촘촘한 감도(0.05씩)
+- **더 공정하게**: 화면 밖에서 쏘려는 적의 방향을 미리 알려 줍니다. 대결 봇은 등 뒤에서 조용히 다가온 상대를 알아채지 못합니다 (총소리는 듣습니다)
+- **최고 기록과 견주기**: 싱글 무한 · 디펜스 · 오늘의 작전에서 웨이브마다 최고 기록보다 얼마나 앞섰는지 보여 줍니다
+- **프레임 수 제한**(설정 › 화면): 가변 주사율 화면에서 입력이 덜 밀립니다. 다른 창을 쓰는 동안에는 천천히 그려 컴퓨터를 덜 씁니다
+- 고침: 주 무기 통계가 총 40종 가운데 다섯 종만 세던 것 — 스토리의 미라주도 이제 정말 가장 많이 쓴 총을 듭니다
+- 멀티 플레이 보안: 받은 값을 모두 확인하고, 한 곳에서 오는 접속 수를 제한하며, 벽 너머를 맞혔다는 알림은 받지 않습니다. 업데이트 파일은 릴리스에 적힌 SHA-256 과 같을 때만 설치합니다
+- 기록 · 설정 · 무기고는 그대로 이어집니다. 멀티 플레이는 모두 같은 버전으로 하는 것을 권합니다 (1.4와 주고받는 형식은 같지만 함께 하는 것은 시험하지 못했습니다)
+
+---
+- **Mirage Duel**: one on one against MIRAGE with your own habits. It brings the side you dodge to, the range you like and how often you dash and jump, and it **follows the side you always dodge to sooner**. Break the habit to win. Both start with the same weapon, and the weapon and arena change every round
+- **Replays**: single-player games are kept (your best in each mode and the last ten). Pause, skip, watch at ¼ to 4× speed, through your own eyes or from above
+- **Play on from any moment**: take over while watching. After you fall you can also jump straight back 10 seconds. It is practice, so it is not recorded
+- **Daily Operation**: eight waves that are the same for everyone that day, under one of ten rules
+- Three **aim drills** in the Training Range: reflex, tracking and switching. They measure reaction time and accuracy, and show the centimetres of a full turn so you can settle on a sensitivity
+- **Crosshair & aiming**: four shapes, six colours and a size, press once to keep aiming, damage numbers and finer sensitivity steps (0.05)
+- **Fairer**: enemies about to attack from off screen are marked. Versus bots no longer notice someone quietly behind them (they do hear shots)
+- **Against your best**: in Endless, Defense and the Daily Operation you see after each wave how far ahead of your best run you are
+- **Frame limit** (Settings › Display): less input lag on variable refresh displays. While you use another window the game draws slowly and leaves the PC alone
+- Fixed: the favourite-gun statistics counted only five of the 40 guns. The MIRAGE of the story now really carries the gun you use most
+- Multiplayer security: everything received is checked, connections from one address are limited, and reported hits through walls are refused. An update is installed only if it matches the SHA-256 in the release
+- Records, settings and the armory carry over. For multiplayer, everyone should use the same version (the message format is the same as in 1.4, but playing together was not tested)
+
 ## 1.4.1 (2026-12-25) — 업데이트 고침 · Update fix
 - 앱 안에서 업데이트하면 지금 쓰는 JustShoot 이 그 자리에서 바뀝니다. 모든 사용자용으로 폴더를 직접 골라 설치했을 때 사용자 폴더에 하나 더 깔리고 쓰던 것은 옛 버전으로 남던 문제를 고쳤습니다
 
